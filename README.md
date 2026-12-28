@@ -1,10 +1,15 @@
 # dot privacy
 
-reduce what leaves your computer while you use claude. one standalone command, no claude marketplace, background service or proxy certificate.
+reduce optional reporting in claude desktop and claude code with one standalone command.
+
+- **claude desktop** · block seven datadog performance reporting hosts system-wide.
+- **claude code** · opt out of usage analytics and error reports. turn off the automatic git snapshot that includes your git user name, branch, recent commit title and untracked file names.
+
+you can undo the desktop and code settings separately.
 
 [download v0.3.0](https://github.com/usedotai/dot-privacy/releases/download/v0.3.0/dot-privacy-0.3.0.zip) · [inspect the command](dot-privacy) · [desktop results](desktop.txt) · [code results](requests.txt)
 
-## what we measured
+## what we tested
 
 | experiment | before | after | what still worked |
 | --- | --- | --- | --- |
@@ -12,7 +17,7 @@ reduce what leaves your computer while you use claude. one standalone command, n
 | claude code, two real clients and a local model stub | four git details appeared even with reporting off | all four absent from the first request | reading the requested file |
 | optional browser rules, chromium matcher | nine hypothetical requests | four reporting cases matched | five controls including login and chat stayed unmatched |
 
-the desktop test used synthetic probes. we observed no confirmed upload from a signed-in desktop session. a successful connection to the chat service does not prove a complete conversation works. these controls leave shared first-party reporting, account security and device checks possible. they cannot guarantee zero collection or stop local measurement.
+we tested desktop connections with synthetic probes in a linux container. the test checks which hosts accept connections without signing in or sending chat messages.
 
 ## desktop
 
@@ -76,20 +81,19 @@ the default file is `~/.claude/settings.json`. an absolute physical custom confi
 
 this does not uninstall an existing plugin, change desktop account preferences or override managed policy. if you already use the old plugin, remove it and restore its settings first if you want a clean baseline. [previous release](https://github.com/usedotai/dot-privacy/releases/tag/v0.1.0)
 
-### code evidence
+### automatic git context
 
 **two builds, 14 sessions, 28 model requests.** with reporting off, the first request still included a git user name, branch, commit title and an untracked filename. turning off automatic git context removed all four in the test.
 
-we tested two real clients against a loopback mock using an invented git project. the server checked the first model request before it asked for a file. each cell shows whether the test marker appeared on both tested versions.
+we tested two real clients against a loopback mock using an invented git project. the server checked the first model request before it asked for a file. the table focuses on git details and file access. [full field counts](requests.txt) cover every marker we checked.
 
 | marker | reporting and nonessential opt-outs alone | standalone | restored |
 | --- | --- | --- | --- |
 | git user name, branch, recent commit title and untracked file name | present | absent | present |
 | email and contents of the unrelated file | absent | absent | absent |
-| working directory, device id and session id | present | present | present |
 | requested file read completed | yes | yes | yes |
 
-the tests cover code 2.1.114 and 2.1.358. setting just the git opt-out also removed all four git markers. [request counts](requests.txt) and [local connection test](loopback.txt) include no request bodies or identifier values. the experiment shows what an api-compatible server received in this setup. it cannot establish what a signed-in account sent in the past. an explicit tool call or prompt can still disclose git details.
+the tests cover code 2.1.114 and 2.1.358. setting just the git opt-out also removed all four git markers. see the [local connection test](loopback.txt) for the separate local model option. the experiment shows what an api-compatible server received in this setup. it cannot establish what a signed-in account sent in the past. an explicit tool call or prompt can still disclose git details.
 
 ### local model option
 
@@ -113,9 +117,9 @@ run the optional tests from the unpacked folder. the first runs offline. the oth
 /usr/bin/python3 loopback.py "$(command -v claude)"
 ```
 
-## limits
+## reading the network counters
 
-the watcher uses macos process paths and nettop. it prints aggregate bytes only. short connections, private networks, vpns, new helpers, nonstandard paths, vms and wrappers may be missed. a counter cannot tell you the content or purpose of a request. status checks saved settings only. neither command certifies zero collection.
+the watcher uses macos process paths and nettop. it prints aggregate bytes only. short connections, private networks, vpns, new helpers, nonstandard paths, vms and wrappers may be missed. a counter cannot tell you the content or purpose of a request. status checks saved settings only.
 
 see [reporting controls](https://code.claude.com/docs/en/data-usage), [git settings](https://code.claude.com/docs/en/settings-reference) and [managed desktop controls](https://claude.com/docs/third-party/claude-desktop/telemetry).
 
