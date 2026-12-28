@@ -1,92 +1,87 @@
-[![dot privacy. watch the local test](evidence/watch.png)](https://github.com/usedotai/dot-privacy/releases/download/v0.1.0/dot-privacy.mp4)
-
 # dot privacy
 
-can you opt out of usage analytics and error reports in claude code, keep file reads working, then undo the change?
+a standalone macos command for claude code and claude desktop. no plugin, marketplace registration, login, proxy certificate or background agent. the command runs with your own permissions. review the single script before running it.
 
-we tested two versions on macos. both loaded the two opt-outs after a restart. both read a fresh test file. both returned to their previous settings after removal and restore.
+## quick start
 
-[watch the 36 second test](https://github.com/usedotai/dot-privacy/releases/download/v0.1.0/dot-privacy.mp4) · [read the terminal output](evidence/cli-2.1.358.txt) · [inspect the plugin](plugins/privacy/scripts/privacy.py)
+[download the standalone zip](https://github.com/usedotai/dot-privacy/releases/download/v0.2.0/dot-privacy-0.2.0.zip) and open the unpacked folder in terminal. [inspect the code](dot-privacy) or [check the results](requests.txt).
 
-## why
-
-we wanted a way to turn off two kinds of optional reporting without switching off automatic updates. we also wanted to check what the next process actually received. a saved preference alone cannot tell you that.
-
-**the limit** is important. this plugin leaves claude desktop device checks alone. it does not block prompts, tool results, sign-in or other network traffic. the experiment checks settings and a file read. it cannot prove that all data collection stopped.
-
-## install
-
-use the claude code terminal on macos. the plugin needs python 3.9 or later at `/usr/bin/python3`. read the [startup hook](plugins/privacy/hooks/hooks.json) before enabling it. it changes user settings across local projects.
-
-```text
-/plugin marketplace add usedotai/dot-privacy
-/plugin install privacy@dot-privacy
-```
-
-choose user scope. start a new session so the hook can save the preferences. after its notice, exit that process and start claude code again. the original session can start before the hook runs. if hooks are disabled, the automatic step will not run.
-
-for an install that writes the settings before the first normal launch, use the local installer instead. keep the cloned folder in place.
+to switch off optional reporting and automatic git context while leaving desktop open, run
 
 ```sh
-git clone https://github.com/usedotai/dot-privacy.git
-cd dot-privacy
-./privacy install
-./privacy status
+./dot-privacy protect
 ```
 
-## how it works
-
-the hook checks for a user-level installation. it reads the user settings file, normally `~/.claude/settings.json`, and sets the two [reporting variables](plugins/privacy/scripts/privacy.py#l11) under `env` to `"1"`. [anthropic documents](https://code.claude.com/docs/en/env-vars) that any nonempty value opts out, including `"0"`. the plugin keeps existing nonempty values.
-
-the script replaces the settings file atomically. formatting and permissions may change. it saves a small restore record called `dot-privacy-v1.json` in the same folder. the record contains which keys were missing or empty and whether the env object existed. it contains no credentials or chat history. the script makes no network requests.
-
-disabling telemetry also affects remote feature flags. depending on version and account, this can affect import, cloud repository uploads and other commands. the plugin leaves automatic updates enabled if they were enabled before. managed policy, a different profile or another configuration source may override your preferences.
-
-## reproduce the experiment
-
-from a clone, with claude code on your path, run
+to apply the same preferences and request a full desktop quit, save your work first. this can interrupt active desktop sessions.
 
 ```sh
-./proof
-/usr/bin/python3 test/settings.py
+./dot-privacy lock
 ```
 
-the [test harness](test/integration.py) runs a local mock model on a temporary loopback port. it gives the installed cli a temporary home, dummy credentials and a synthetic file with a new random value for each trial. it checks a real read tool result against that value. a separate startup hook records only the two reporting variables. each run uses a fresh profile and cleans up its own fixtures. the test does not require the plugin to be installed in your personal profile.
+if your download lost its executable bit, use `/bin/sh ./dot-privacy lock`. the script uses the apple developer tools python 3 at `/usr/bin/python3`. tested with python 3.9.6. no packages to install.
 
-## results
+1. save four preferences in your claude code user settings and read them back.
+2. request normal quit for the standard macos desktop application.
+3. check for the app, helpers and desktop code workers twice. return a failure if recognized processes remain.
 
-each cell shows the two opt-out values observed by the independent hook, in the order usage analytics and error reporting.
+the preferences take effect in new code sessions. restart existing sessions yourself. quit can result in a final network flush. reopening desktop, including at login, ends the protection from quitting. terminal sessions are independent. the settings stay in place even if quit is cancelled.
 
-| trial | 2.1.114 | 2.1.358 | file read |
+## other commands
+
+| command | effect |
+| --- | --- |
+| `./dot-privacy protect` | save the code preferences only. leave desktop running. |
+| `./dot-privacy status` | check the four saved values, undo record and known processes. |
+| `./dot-privacy watch 30` | measure public network byte increases for about 30 seconds. |
+| `./dot-privacy restore` | roll back the preferences this command changed. |
+| `./dot-privacy local 8080 my-model` | ask one question of your own local messages server. |
+
+## what changes
+
+we set four environment values to 1 in the user settings file. they request opt-outs for usage metrics and errors, skip automatic official marketplace setup, and omit the automatic git snapshot and built-in commit instructions. we leave application updates and web address safety checks alone. disabling telemetry may affect remote control and other features. the full variable names are at the top of the script.
+
+the default file is `~/.claude/settings.json`. an absolute physical custom config directory is supported. the script parses the whole file, writes private json atomically and may reformat it. the separate undo file holds key names, missing or previous off states and file structure flags. the tool refuses unsafe paths, duplicate keys and unsupported custom values. close other settings editors first. the lock coordinates copies of this utility. other writers can still race. restore preserves unrelated edits and refuses conflicting flag edits. a newly created empty config directory may remain.
+
+this does not uninstall an existing plugin, change desktop account preferences or override managed policy. if you already use the old plugin, remove it and restore its settings first if you want a clean baseline. [previous release](https://github.com/usedotai/dot-privacy/releases/tag/v0.1.0)
+
+## evidence
+
+**two builds, 14 sessions, 28 model requests.** with reporting off, the first request still included a git user name, branch, commit title and an untracked filename. turning off automatic git context removed all four in the test.
+
+we tested two real clients against a loopback mock using an invented git project. the server checked the first model request before it asked for a file. each cell shows whether the test marker appeared on both tested versions.
+
+| marker | reporting and nonessential opt-outs alone | standalone | restored |
 | --- | --- | --- | --- |
-| before install | unset / unset | unset / unset | passed on both |
-| first marketplace session | unset / unset | unset / unset | passed on both |
-| after restart | 1 / 1 | 1 / 1 | passed on both |
-| repeat | 1 / 1 | 1 / 1 | passed on both |
-| uninstall and restore | unset / unset | unset / unset | passed on both |
-| local installer | 1 / 1 | 1 / 1 | passed on both |
+| git user name, branch, recent commit title and untracked file name | present | absent | present |
+| email and contents of the unrelated file | absent | absent | absent |
+| working directory, device id and session id | present | present | present |
+| requested file read completed | yes | yes | yes |
 
-the first session is why the restart matters. neither process had the opt-outs at the point the probe ran. both had them at the next launch.
+the tests cover code 2.1.114 and 2.1.358. setting just the git opt-out also removed all four git markers. [request counts](requests.txt) and [local connection test](loopback.txt) include no request bodies or identifier values. the experiment shows what an api-compatible server received in this setup. it cannot establish what a signed-in account sent in the past. an explicit tool call or prompt can still disclose git details.
 
-| version | plain output | original timing |
-| --- | --- | --- |
-| 2.1.114 | [text](evidence/cli-2.1.114.txt) | [terminal recording](evidence/cli-2.1.114.cast) |
-| 2.1.358 | [text](evidence/cli-2.1.358.txt) | [terminal recording](evidence/cli-2.1.358.cast) |
+## local model option
 
-the film holds selected lines from the second run for readability. the recordings preserve their original timing. the local model cannot measure what a hosted service receives. we did not test a signed-in desktop session or every claude code feature.
+start a trusted local server that implements the anthropic messages api. supply its port and model name. the tool reads one question, starts a new bare cli from an empty temporary directory with tools disabled and uses a placeholder key. it requires a trusted claude executable on your path. macos sandbox-exec restricts outbound ip connections for this invocation to the selected loopback port. the command has no hosted fallback. no model is bundled. the server can see the question, may log it and has its own network access. use a server you control. this legacy macos facility may be unavailable on other systems. this mode does not isolate your whole computer or change existing apps.
 
-## undo
+## reproduce
 
-if you used the local installer, run `./privacy uninstall` from the same directory.
-
-if you installed through the marketplace, uninstall the user plugin and run the restore command from a copy of this repository.
+run the optional tests from the unpacked folder. the first runs offline. the other two start temporary loopback listeners and use your installed client with synthetic data. they need apple developer tools, git and sandbox-exec. the request comparison checks the measured behavior, so new client versions can fail it. the test-only startup hook observes two environment flags in a temporary profile. the standalone command installs no hook.
 
 ```sh
-claude plugin uninstall privacy@dot-privacy --scope user
-./privacy restore
+/usr/bin/python3 checks.py
+/usr/bin/python3 proof.py "$(command -v claude)"
+/usr/bin/python3 loopback.py "$(command -v claude)"
 ```
 
-restart claude code. uninstall alone leaves the saved preferences in place. restore only touches keys the plugin recorded and skips values that have since changed from `"1"`.
+## limits
+
+the watcher uses macos process paths and nettop. it prints aggregate bytes only. short connections, private networks, vpns, new helpers, nonstandard paths, vms and wrappers may be missed. a counter cannot tell you the content or purpose of a request. status checks saved settings only. neither command certifies zero collection.
+
+see [reporting controls](https://code.claude.com/docs/en/data-usage), [git settings](https://code.claude.com/docs/en/settings-reference) and [managed desktop controls](https://claude.com/docs/third-party/claude-desktop/telemetry).
+
+## earlier plugin
+
+the [plugin](https://github.com/usedotai/dot-privacy/tree/main/plugins/privacy) and [original terminal recordings](https://github.com/usedotai/dot-privacy/tree/main/evidence) remain available for existing users. the standalone download includes only the command, license, instructions and tests with redacted results.
 
 ## license
 

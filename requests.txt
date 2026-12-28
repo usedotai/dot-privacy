@@ -1,0 +1,122 @@
+claude code  2.1.114
+local model  /  temporary profile
+
+baseline
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_system', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+reporting and nonessential opt-outs alone
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_system', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+git opt-out alone
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_system', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+standalone
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_system', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+repeat
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_system', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+plus nonessential opt-out
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_system', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+restored
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_system', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 1, "dir_in_system": 2, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+nonempty device id constant across all requests True
+unique nonempty session ids 7
+settings restored, file reads successful
+claude code  2.1.358
+local model  /  temporary profile
+
+baseline
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_messages', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+reporting and nonessential opt-outs alone
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_messages', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+git opt-out alone
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_messages', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+standalone
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_messages', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+repeat
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_messages', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+plus nonessential opt-out
+request count 2
+present on first request before model tool use ['device_id', 'dir_in_messages', 'session_header', 'session_id', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 0, "branch": 0, "commit_title": 0, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 0, "work_dir": 2}
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+restored
+request count 2
+present on first request before model tool use ['author_name', 'branch', 'commit_title', 'device_id', 'dir_in_messages', 'session_header', 'session_id', 'untracked_name', 'work_dir']
+requests containing each field {"account_uuid": 0, "author_email": 0, "author_name": 2, "branch": 2, "commit_title": 2, "device_id": 2, "dir_in_messages": 2, "dir_in_system": 0, "session_header": 2, "session_id": 2, "unread": 0, "untracked_name": 2, "work_dir": 2}
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+nonempty device id constant across all requests True
+unique nonempty session ids 7
+settings restored, file reads successful

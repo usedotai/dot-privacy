@@ -1,0 +1,432 @@
+#!/bin/sh
+""":"
+exec /usr/bin/python3 -I -B "$0" "$@"
+":"""
+"""Standalone privacy controls for Claude Code and a checked Desktop quit on macOS."""
+import collections
+import csv
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+KEYS = ("DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING",
+        "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
+        "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS")
+UNDO = "dot-privacy-standalone-v1.json"
+HELP = """dot privacy for macos
+  dot-privacy lock       save code opt-outs and request desktop quit (can interrupt jobs)
+  dot-privacy protect    save code opt-outs only, leave desktop and running jobs alone
+  dot-privacy status     check user settings and count running processes
+  dot-privacy watch [s]  measure public network byte increases for 2 to 120 seconds
+  dot-privacy local PORT MODEL   one question to a trusted local messages server
+  dot-privacy restore    undo this tool's settings, retain unrelated changes
+
+lock can't prevent a relaunch. hosted prompts and model metadata still travel.
+no plugins, no cloud service and no background agent. restart code after changes."""
+
+
+class Refused(Exception):
+    pass
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refused("duplicate keys in local json")
+        result[key] = value
+    return result
+
+
+def read(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None, {}
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_uid != os.getuid() or info.st_mode & 0o022
+            or not info.st_mode & 0o200 or info.st_size > 8 * 1024 * 1024):
+        raise Refused("expected an owned, writable regular file without links or shared writes")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fp:
+        if not os.path.samestat(info, os.fstat(fp.fileno())):
+            raise Refused("file changed while reading")
+        raw = fp.read(8 * 1024 * 1024 + 1)
+    if len(raw) != info.st_size:
+        raise Refused("file length changed while reading")
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise Refused("expected a json object")
+    json.dumps(value, allow_nan=False)
+    return raw, value
+
+
+def replace(path, original, value):
+    body = (json.dumps(value, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+    if len(body) > 8 * 1024 * 1024:
+        raise Refused("file too large")
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".dot-privacy-")
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if read(path)[0] != original:
+            raise Refused("configuration changed concurrently, retry")
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def validate(receipt):
+    if (set(receipt) != {"had_file", "had_env", "prior"}
+            or any(type(receipt[k]) is not bool for k in ("had_file", "had_env"))
+            or not isinstance(receipt["prior"], dict) or not receipt["prior"]
+            or any(k not in KEYS or v not in (None, "", "0", "false", "no", "off")
+                   for k, v in receipt["prior"].items())):
+        raise Refused("invalid undo record")
+
+
+def edit(folder, action):
+    settings, receipt = folder / "settings.json", folder / UNDO
+    raw, config = read(settings)
+    old_state, state = read(receipt)
+    if old_state is not None:
+        validate(state)
+    env = config.get("env", {})
+    if not isinstance(env, dict) or any(k in env and not isinstance(env[k], str) for k in KEYS):
+        raise Refused("unexpected environment settings")
+    if action == "status":
+        for key in KEYS:
+            print(key, "set to 1" if env.get(key) == "1" else "absent" if key not in env else "custom")
+        print("standalone undo available" if state else "no standalone undo record")
+        print("user file only. process, project and managed overrides may differ.")
+        return
+    if action == "restore":
+        if not state:
+            print("nothing to restore")
+            return
+        if raw is None:
+            if not state["had_file"] and read(receipt)[0] == old_state:
+                receipt.unlink()
+                print("no settings to undo. cleared incomplete setup.")
+                return
+            raise Refused("settings file missing, undo record retained")
+        for key, previous in state["prior"].items():
+            if env.get(key) not in ("1", previous):
+                raise Refused("a managed key changed independently, undo record retained")
+        for key, previous in state["prior"].items():
+            if previous is None:
+                env.pop(key, None)
+            else:
+                env[key] = previous
+        if not env and not state["had_env"]:
+            config.pop("env", None)
+        if not config and not state["had_file"]:
+            if read(settings)[0] != raw:
+                raise Refused("concurrent edit")
+            settings.unlink()
+        else:
+            replace(settings, raw, config)
+        if read(receipt)[0] != old_state:
+            raise Refused("undo record changed")
+        receipt.unlink()
+        print("restored previous code preferences. restart code.")
+        return
+    if state:
+        if raw is None and not state["had_file"]:
+            if read(receipt)[0] != old_state:
+                raise Refused("undo record changed")
+            receipt.unlink()
+            return edit(folder, action)
+        if any(env.get(k) != "1" for k in state["prior"]):
+            raise Refused("incomplete or changed preferences, check status and restore first")
+    else:
+        state = dict(had_file=raw is not None, had_env="env" in config, prior={})
+    changed = {k: env.get(k) for k in KEYS if env.get(k) != "1"}
+    if changed:
+        state["prior"].update(changed)
+        try:
+            validate(state)
+        except Refused:
+            raise Refused("custom opt-out value found. review it before changing settings")
+        env.update({k: "1" for k in changed})
+        config["env"] = env
+        replace(receipt, old_state, state)
+        replace(settings, raw, config)
+    written = read(settings)[1].get("env", {})
+    if not all(written.get(k) == "1" for k in KEYS):
+        raise Refused("settings verification failed")
+    print("code user preferences verified on disk. restart existing sessions.")
+    print("opt-outs for usage, errors, automatic official marketplace setup and initial git context.")
+    print("hosted requests and identifiers may still leave the mac.")
+
+
+def configure(action):
+    folder = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
+    if not folder.is_absolute() or folder.resolve() != folder:
+        raise Refused("use a physical, absolute code config directory")
+    if not folder.exists():
+        if action != "protect":
+            print("no user config directory")
+            return
+        folder.mkdir(mode=0o700)
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise Refused("unsafe config directory permissions")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not os.path.samestat(info, folder.stat()):
+            raise Refused("directory changed")
+        edit(folder, action)
+    finally:
+        os.close(fd)
+
+
+def processes():
+    # comm is the executable path, never the arguments or environment.
+    listing = subprocess.check_output(
+        ["/bin/ps", "-axo", "uid=,pid=,lstart=,comm="], text=True, errors="replace", timeout=5
+    )
+    if not listing.strip():
+        raise Refused("process list unavailable")
+    selected = {}
+    found_self = False
+    home = str(Path.home())
+    for line in listing.splitlines():
+        parts = line.split(None, 7)
+        if len(parts) != 8 or parts[0] != str(os.getuid()) or not parts[1].isdigit():
+            continue
+        pid, started, path = parts[1], tuple(parts[2:7]), parts[7]
+        found_self |= pid == str(os.getpid())
+        if path.startswith(("/Applications/Claude.app/Contents/",
+                            home + "/Applications/Claude.app/Contents/")):
+            kind = "desktop" if path.endswith("/Contents/MacOS/Claude") else "helper"
+        elif (path.startswith(home + "/Library/Application Support/Claude/claude-code")
+              and path.endswith("/claude")):
+            kind = "desktop code"
+        elif (path in ("/usr/local/bin/claude", "/opt/homebrew/bin/claude",
+                       home + "/.local/bin/claude")
+              or path.startswith(home + "/.local/share/claude/versions/")
+              or path.endswith(("/@anthropic-ai/claude-code/bin/claude.exe",
+                                "/@anthropic-ai/claude-code-darwin-arm64/claude"))):
+            kind = "cli"
+        else:
+            continue
+        selected[pid] = (kind, started)
+    if not found_self:
+        raise Refused("unsupported macos process listing")
+    return selected
+
+
+def snapshots(raw, targets):
+    """Retain local endpoints only in memory to differentiate concurrent flows."""
+    frame, pid = None, None
+    for row in csv.reader(raw.splitlines()):
+        if len(row) < 5:
+            continue
+        name, interface, state, received, sent = row[:5]
+        if row[:5] == ["", "interface", "state", "bytes_in", "bytes_out"]:
+            if frame is not None:
+                yield frame
+            frame, pid = {}, None
+            continue
+        if "<->" not in name:
+            pid = name.rsplit(".", 1)[-1]
+            continue
+        if frame is None or pid not in targets or interface.startswith("lo") or state == "Listen":
+            continue
+        conn = re.fullmatch(r"(tcp[46]|udp[46]) (.+)<->(.+)[.:](\d+)", name)
+        if not conn or not (received.isdigit() and sent.isdigit()):
+            continue
+        transport, local, host, port = conn.groups()
+        try:
+            address = ipaddress.ip_address(host.strip("[]").split("%")[0])
+        except ValueError:
+            continue
+        if not address.is_global or address.is_multicast:
+            continue
+        frame[pid, transport, str(address), port, local] = (int(received), int(sent))
+    if frame is not None:
+        yield frame
+
+
+def changes(frames):
+    # Only consecutive samples of the same socket have comparable counters.
+    totals = collections.defaultdict(lambda: [0, 0])
+    resets = 0
+    for before, after in zip(frames, frames[1:]):
+        for key in before.keys() & after.keys():
+            inc = [a - b for a, b in zip(after[key], before[key])]
+            if min(inc) < 0:
+                resets += 1
+                continue
+            target = totals[key[:4]]
+            for i, count in enumerate(inc):
+                target[i] += count
+    return totals, resets
+
+
+def watch(seconds):
+    if sys.platform != "darwin":
+        raise SystemExit("This observer uses macOS nettop.")
+    first = processes()
+    if not first:
+        raise SystemExit("No supported Claude processes identified. No traffic sampled.")
+    args = ["/usr/bin/nettop", "-n", "-x", "-L", str(seconds + 1), "-s", "1",
+            "-J", "interface,state,bytes_in,bytes_out"]
+    for pid in first:
+        args.extend(("-p", pid))
+    print("Sampling %d Claude processes for about %ds. No payload capture." %
+          (len(first), seconds), flush=True)
+    raw = subprocess.check_output(args, timeout=seconds + 20, text=True, errors="replace")
+    last = processes()
+    stable = {pid: val[0] for pid, val in first.items() if last.get(pid) == val}
+    if first != last:
+        print("Process list changed. Only matching start and end identities are included.")
+    frames = list(snapshots(raw, stable))
+    if len(frames) != seconds + 1:
+        raise SystemExit("Incomplete or unsupported nettop output. No reliable result.")
+    totals, resets = changes(frames)
+    if not totals:
+        raise SystemExit("No comparable public flows. This cannot establish zero traffic.")
+    by_kind = collections.defaultdict(lambda: [0, 0])
+    for (pid, *_), (rx, tx) in totals.items():
+        by_kind[stable[pid]][0] += tx
+        by_kind[stable[pid]][1] += rx
+    for name in sorted(by_kind):
+        print("%s  outbound %d B  inbound %d B" % (name, *by_kind[name]))
+    print("resets skipped", resets)
+    print("public flows with comparable counters only. contents and purpose unknown.")
+
+
+def counts(found):
+    groups = collections.Counter(v[0] for v in found.values())
+    print("detected", "  ".join("%s %d" % (k, groups[k])
+                               for k in ("desktop", "helper", "desktop code", "cli")))
+    return sum(groups[k] for k in ("desktop", "helper", "desktop code"))
+
+
+def request_quit():
+    # NSRunningApplication.terminate requests normal Quit. No force or relaunch.
+    script = r'''
+    ObjC.import("AppKit")
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(
+      "com.anthropic.claudefordesktop")
+    const home = ObjC.unwrap($.NSHomeDirectory())
+    const paths = ["/Applications/Claude.app", home + "/Applications/Claude.app"]
+    if (Number(apps.count) > 1) throw Error("multiple copies")
+    if (Number(apps.count) === 1) {
+      const app = apps.objectAtIndex(0)
+      if (!paths.includes(ObjC.unwrap(app.bundleURL.path))) throw Error("unexpected app path")
+      if (!app.terminate) throw Error("quit refused")
+    }
+    '''
+    subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+                   timeout=10, check=True, capture_output=True)
+
+
+def quit_checked():
+    processes()  # verify that process accounting is available first
+    print("requesting normal desktop quit. active work can be interrupted.", flush=True)
+    request_quit()
+    deadline = time.monotonic() + 16
+    while True:
+        found = processes()
+        if not any(v[0] != "cli" for v in found.values()):
+            time.sleep(0.6)
+            found = processes()
+            if not any(v[0] != "cli" for v in found.values()):
+                counts(found)
+                print("no recognized desktop processes now. reopening ends this protection.")
+                return
+        if time.monotonic() >= deadline:
+            counts(found)
+            raise Refused("desktop or helpers still detected. check unsaved work and quit manually")
+        time.sleep(0.5)
+
+
+def loopback_policy(port):
+    if not 1024 <= port <= 65535:
+        raise Refused("choose a local model port between 1024 and 65535")
+    return ('(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
+            '(allow network-outbound (remote ip "localhost:%d"))' % port)
+
+
+def local_question(port, model):
+    """Start only a new one-shot CLI with a local API and scoped IP access."""
+    policy = loopback_policy(port)
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}", model):
+        raise Refused("expected a local model name")
+    binary = shutil.which("claude")
+    if not binary or not os.path.isabs(binary):
+        raise Refused("expected a trusted claude binary on your path")
+    url = "http://127.0.0.1:%d" % port
+    print("local model only. trust the server on this port. existing apps are unaffected.",
+          file=sys.stderr, flush=True)
+    if sys.stdin.isatty():
+        print("enter a single question", file=sys.stderr, flush=True)
+        question = input()
+    else:
+        question = sys.stdin.read(100001)
+    if not question.strip() or len(question) > 100000:
+        raise Refused("expected 1 to 100000 characters")
+    with tempfile.TemporaryDirectory(prefix="dot-local-", dir="/private/tmp") as tmp:
+        env = dict(PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
+                   HOME=tmp, TMPDIR=tmp, CLAUDE_CONFIG_DIR=tmp + "/.claude",
+                   ANTHROPIC_BASE_URL=url, ANTHROPIC_API_KEY="local-placeholder",
+                   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", CI="1",
+                   **dict.fromkeys(KEYS, "1"))
+        cmd = ["/usr/bin/sandbox-exec", "-p", policy, binary,
+               "--bare", "--no-session-persistence", "--tools", "", "--strict-mcp-config",
+               "--model", model, "--max-turns", "1", "-p"]
+        result = subprocess.run(cmd, input=question, text=True, env=env, cwd=tmp, timeout=300)
+        if result.returncode:
+            raise Refused("local model call failed. no cloud fallback")
+
+
+def main(args):
+    if not args or args[0] in ("help", "-h", "--help"):
+        print(HELP)
+        return
+    if os.getuid() == 0:
+        raise Refused("run as yourself without sudo")
+    if sys.platform != "darwin":
+        raise Refused("macos only")
+    if args[0] == "watch" and len(args) <= 2:
+        seconds = int(args[1]) if len(args) == 2 else 30
+        if not 2 <= seconds <= 120:
+            raise Refused("choose 2 to 120 seconds")
+        watch(seconds)
+    elif args[0] == "local" and len(args) == 3:
+        local_question(int(args[1]), args[2])
+    elif args == ["lock"]:
+        configure("protect")
+        quit_checked()
+    elif args in (["protect"], ["status"], ["restore"]):
+        configure(args[0])
+        if args == ["status"]:
+            counts(processes())
+        elif args == ["protect"]:
+            print("desktop unchanged. lock requests a full quit.")
+    else:
+        raise Refused(HELP)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except Refused as exc:
+        sys.exit("stopped. " + str(exc))
+    except (OSError, EOFError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
+        sys.exit("could not finish (" + type(exc).__name__ +
+                 "). check status. no guarantee of a desktop quit.")

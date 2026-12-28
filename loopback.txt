@@ -1,0 +1,3 @@
+model port allowed. second listening port denied by macos
+client 1 one local reply, zero tools, no caller directory or ambient test key
+client 2 one local reply, zero tools, no caller directory or ambient test key
