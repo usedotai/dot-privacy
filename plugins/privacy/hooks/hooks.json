@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/privacy.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

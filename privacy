@@ -1,0 +1,29 @@
+#!/bin/sh
+# Local marketplace installation and recovery. No downloaded script or dependency.
+set -eu
+root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+script="$root/plugins/privacy/scripts/privacy.py"
+py=/usr/bin/python3
+if ! "$py" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+  echo "This plugin requires Python 3.9+ at /usr/bin/python3." >&2
+  exit 1
+fi
+case "${1:-}" in
+  install)
+    claude plugin marketplace add "$root"
+    claude plugin install privacy@dot-privacy --scope user
+    "$py" -I -B "$script" apply
+    ;;
+  status|restore)
+    "$py" -I -B "$script" "$1"
+    ;;
+  uninstall)
+    claude plugin uninstall privacy@dot-privacy --scope user
+    "$py" -I -B "$script" restore
+    claude plugin marketplace remove dot-privacy
+    ;;
+  *)
+    echo 'Usage: ./privacy install | status | uninstall | restore' >&2
+    exit 2
+    ;;
+esac

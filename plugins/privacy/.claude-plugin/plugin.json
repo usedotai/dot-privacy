@@ -1,0 +1,13 @@
+{
+  "name": "privacy",
+  "version": "0.1.0",
+  "description": "Turns off Claude Code analytics and error reports by setting two user-level environment options at first session start. Restart for full effect. Leaves Claude Desktop unchanged.",
+  "author": {
+    "name": "Dot"
+  },
+  "keywords": [
+    "privacy",
+    "telemetry"
+  ],
+  "license": "MIT"
+}

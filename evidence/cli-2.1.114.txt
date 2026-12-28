@@ -1,0 +1,35 @@
+claude code  2.1.114
+local model  /  temporary profile
+
+[01] before install
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+[02] first session
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+saved 2 settings  /  restart
+
+[03] after restart
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+[04] repeat
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+[05] uninstall + restore
+DISABLE_TELEMETRY        unset
+DISABLE_ERROR_REPORTING  unset
+sample.txt  /  read ok   1 result
+
+[06] local installer
+DISABLE_TELEMETRY        1
+DISABLE_ERROR_REPORTING  1
+sample.txt  /  read ok   1 result
+
+rollback verified  /  pass

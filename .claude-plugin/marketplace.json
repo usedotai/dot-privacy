@@ -1,0 +1,17 @@
+{
+  "name": "dot-privacy",
+  "owner": {
+    "name": "Dot"
+  },
+  "plugins": [
+    {
+      "name": "privacy",
+      "source": "./plugins/privacy",
+      "description": "Turns off Claude Code analytics and error reports by setting two user-level environment options at first session start. Restart for full effect. Leaves Claude Desktop unchanged.",
+      "version": "0.1.0"
+    }
+  ],
+  "metadata": {
+    "description": "User-level Claude Code privacy controls for local sessions."
+  }
+}
