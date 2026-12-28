@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -16,6 +17,7 @@ keys = api["KEYS"]
 main = api["main"]
 
 
+@unittest.skipIf(sys.platform == "win32", "posix preferences")
 class Tests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -113,6 +115,7 @@ class Tests(unittest.TestCase):
             main(["status"])
         self.assertFalse(self.file.exists())
 
+    @unittest.skipUnless(sys.platform == "darwin", "mac only")
     def test_quit_success(self):
         calls = []
         running = {"42": ("desktop", ("t",))}
@@ -123,6 +126,7 @@ class Tests(unittest.TestCase):
             main(["lock"])
         self.assertEqual(calls, [1])
 
+    @unittest.skipUnless(sys.platform == "darwin", "mac only")
     def test_remaining_helper_is_failure(self):
         calls = []
         with patch.dict(main.__globals__, {"processes": lambda: {"39": ("helper", ("t",))},
@@ -152,6 +156,77 @@ class Tests(unittest.TestCase):
         totals, resets = api["changes"](frames)
         self.assertEqual(list(totals.values()), [[0, 10]])
         self.assertEqual(resets, 1)
+
+
+class DesktopTests(unittest.TestCase):
+    def test_roundtrip(self):
+        for raw in (b"", b"# user", b"127.0.0.1 localhost\r\n", b"# \xfe\n"):
+            with tempfile.TemporaryFile(buffering=0) as f:
+                f.write(raw)
+                marked = api["apply_block"](f, raw, True)
+                self.assertEqual(api["apply_block"](f, marked, True), marked)
+                self.assertEqual(api["apply_block"](f, marked, False), raw)
+                self.assertEqual(api["apply_block"](f, raw, False), raw)
+                self.assertEqual(api["snapshot"](f), raw)
+
+    def test_no_conflicts(self):
+        block = api["host_block"]()
+        intake = api["INTAKE"][0].upper().encode()
+        for raw in (block + b"# other", block * 2, block[:-3], b"1.2.3.4 " + intake + b"."):
+            with self.assertRaises(guard):
+                api["installed"](raw)
+        self.assertFalse(api["installed"](b"# " + intake))
+
+    def test_concurrent(self):
+        with tempfile.TemporaryFile(buffering=0) as f:
+            f.write(b"another program")
+            with self.assertRaises(guard):
+                api["apply_block"](f, b"stale", True)
+            self.assertEqual(api["snapshot"](f), b"another program")
+
+    def test_scope(self):
+        self.assertEqual(len(set(api["INTAKE"])), 7)
+        for host in api["INTAKE"]:
+            self.assertTrue(host.startswith("browser-intake-"))
+            self.assertEqual(api["host_block"]().count(host.encode()), 2)
+        for host in api["CONTROL"]:
+            self.assertNotIn(host.encode(), api["host_block"]())
+
+    def test_mixed_dns_is_failure(self):
+        for answers in (set(), {"::", "1.1.1.1"}, {"127.0.0.1"}):
+            with patch.dict(main.__globals__, {"lookup": lambda h: answers}), redirect_stdout(io.StringIO()):
+                with self.assertRaises(guard):
+                    main(["desktop", "check"])
+
+    @unittest.skipIf(sys.platform == "win32", "posix fixture ownership")
+    def test_rollback_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "hosts"
+            path.write_bytes(b"original")
+            info = path.stat()
+            with patch.dict(main.__globals__, {"system_hosts": lambda: path,
+                            "verify": lambda: 1 / 0}), patch("os.getuid", return_value=0), \
+                    patch("pathlib.Path.lstat", return_value=type("Owned", (), dict(
+                        st_mode=info.st_mode, st_nlink=1, st_uid=0,
+                        st_dev=info.st_dev, st_ino=info.st_ino))()), redirect_stdout(io.StringIO()):
+                with self.assertRaises(ZeroDivisionError):
+                    main(["desktop", "test"])
+            self.assertEqual(path.read_bytes(), b"original")
+
+    def test_windows_launcher(self):
+        with patch("sys.platform", "win32"), patch("pathlib.Path.is_file", return_value=True), \
+                patch("subprocess.call", return_value=0) as run, self.assertRaises(SystemExit):
+            main(["code", "--version"])
+        self.assertTrue(all(run.call_args.kwargs["env"][k] == "1" for k in keys))
+        self.assertEqual(run.call_args.args[0][-1], "--version")
+
+    @unittest.skipIf(sys.platform == "win32", "posix executable")
+    def test_session(self):
+        with patch("shutil.which", return_value=str(FILE.resolve())), patch("os.execve") as run:
+            main(["code", "--version"])
+            command, args, env = run.call_args.args
+            self.assertEqual(args, [command, "--version"])
+            self.assertTrue(all(env[k] == "1" for k in keys))
 
 
 if __name__ == "__main__":

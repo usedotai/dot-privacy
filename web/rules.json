@@ -1,0 +1,29 @@
+[
+  {
+    "id": 1,
+    "action": {"type": "block"},
+    "condition": {
+      "urlFilter": "|https://claude.ai/api/event_logging/",
+      "initiatorDomains": ["claude.ai"],
+      "requestMethods": ["post"]
+    }
+  },
+  {
+    "id": 2,
+    "action": {"type": "block"},
+    "condition": {
+      "regexFilter": "^https://claude[.]ai/api/v2/rum([?]|$)",
+      "initiatorDomains": ["claude.ai"],
+      "requestMethods": ["post"]
+    }
+  },
+  {
+    "id": 3,
+    "action": {"type": "block"},
+    "condition": {
+      "urlFilter": "|https://claude.ai/api/landfill/desktop/",
+      "initiatorDomains": ["claude.ai"],
+      "requestMethods": ["post"]
+    }
+  }
+]

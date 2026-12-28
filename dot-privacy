@@ -2,16 +2,16 @@
 """:"
 exec /usr/bin/python3 -I -B "$0" "$@"
 ":"""
-"""Standalone privacy controls for Claude Code and a checked Desktop quit on macOS."""
+"""Standalone privacy controls for Claude Code and Desktop."""
 import collections
 import csv
-import fcntl
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -22,7 +22,12 @@ KEYS = ("DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING",
         "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL",
         "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS")
 UNDO = "dot-privacy-standalone-v1.json"
-HELP = """dot privacy for macos
+HELP = """dot privacy
+  dot-privacy desktop on|off|check|test      system-wide intake host filter
+  dot-privacy code [arguments...]             new native code session with four opt-outs
+  desktop changes require admin. check verifies dns. test rolls back automatically.
+
+macos and linux support saved preferences. lock, watch and local require macos.
   dot-privacy lock       save code opt-outs and request desktop quit (can interrupt jobs)
   dot-privacy protect    save code opt-outs only, leave desktop and running jobs alone
   dot-privacy status     check user settings and count running processes
@@ -167,10 +172,11 @@ def edit(folder, action):
         raise Refused("settings verification failed")
     print("code user preferences verified on disk. restart existing sessions.")
     print("opt-outs for usage, errors, automatic official marketplace setup and initial git context.")
-    print("hosted requests and identifiers may still leave the mac.")
+    print("hosted requests and identifiers may still leave this device.")
 
 
 def configure(action):
+    import fcntl
     folder = Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
     if not folder.is_absolute() or folder.resolve() != folder:
         raise Refused("use a physical, absolute code config directory")
@@ -394,14 +400,189 @@ def local_question(port, model):
             raise Refused("local model call failed. no cloud fallback")
 
 
+# Dedicated performance intake only. Never route a shared service domain here.
+INTAKE = (
+    "browser-intake-datadoghq.com", "browser-intake-us3-datadoghq.com",
+    "browser-intake-us5-datadoghq.com", "browser-intake-ap1-datadoghq.com",
+    "browser-intake-ap2-datadoghq.com", "browser-intake-datadoghq.eu",
+    "browser-intake-ddog-gov.com",
+)
+
+
+TAG = b"# dot-privacy datadog v1"
+BLOCKED = {"0.0.0.0", "::"}
+CONTROL = ("claude.ai", "api.anthropic.com")
+
+
+def system_hosts():
+    if sys.platform == "win32":
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        size = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+        if not 0 < size < len(buf):
+            raise Refused("cannot locate system directory")
+        return Path(buf.value) / "drivers/etc/hosts"
+    return Path("/private/etc/hosts" if sys.platform == "darwin" else "/etc/hosts")
+
+
+def host_block():
+    nl = b"\r\n" if sys.platform == "win32" else b"\n"
+    entries = [("%s %s" % (address, host)).encode("ascii")
+               for host in INTAKE for address in ("0.0.0.0", "::")]
+    return nl.join([b"", TAG + b" begin", *entries, TAG + b" end", b""])
+
+
+def installed(raw):
+    block = host_block()
+    if TAG in raw:
+        if raw.count(TAG) != 2 or not raw.endswith(block):
+            raise Refused("hosts marker changed or lines added after it. inspect manually")
+        return True
+    targets = {h.encode("ascii") for h in INTAKE}
+    for line in raw.splitlines():
+        names = line.split(b"#", 1)[0].lower().split()[1:]
+        if any(name.rstrip(b".") in targets for name in names):
+            raise Refused("existing intake entry found. leaving hosts unchanged")
+    return False
+
+
+def snapshot(stream):
+    stream.seek(0)
+    data = stream.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024 or b"\0" in data:
+        raise Refused("unexpected hosts size or encoding")
+    return data
+
+
+def apply_block(stream, original, enable):
+    # Only append or trim our exact suffix, retaining ownership, ACLs and file identity.
+    if installed(original) == enable:
+        return original
+    block = host_block()
+    expected = original + block if enable else original[:-len(block)]
+    if len(expected) > 1024 * 1024 or snapshot(stream) != original:
+        raise Refused("hosts too large or changed concurrently")
+    if enable:
+        try:
+            if stream.write(block) != len(block):
+                raise OSError("incomplete hosts append")
+        except OSError:
+            partial = snapshot(stream)
+            if partial.startswith(original) and expected.startswith(partial):
+                stream.truncate(len(original))
+                os.fsync(stream.fileno())
+            raise
+    else:
+        stream.truncate(len(expected))
+    os.fsync(stream.fileno())
+    if snapshot(stream) != expected:
+        raise Refused("hosts changed during verification. inspect the marked block")
+    return expected
+
+
+def lookup(host):
+    try:
+        return {row[4][0] for row in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+    except socket.gaierror:
+        return set()
+
+
+def verify():
+    good = True
+    for host in INTAKE + CONTROL:
+        addresses = lookup(host)
+        if host in INTAKE:
+            ok = bool(addresses) and addresses <= BLOCKED
+            label = "sink only" if ok else "unverified"
+        else:
+            ok = bool(addresses) and all(ipaddress.ip_address(a).is_global for a in addresses)
+            label = "public dns" if ok else "unverified"
+        print(host, label, flush=True)
+        good &= ok
+    if not good:
+        raise Refused("resolver verification incomplete. check caches, proxies and dns")
+    print("seven intake hosts resolve only to null addresses. shared reports still possible.")
+
+
+def desktop(action):
+    if action == "check":
+        return verify()
+    if action not in ("on", "off", "test"):
+        raise Refused(HELP)
+    path = system_hosts()
+    info = path.lstat()
+    windows = sys.platform == "win32"
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & 0x400
+            or (not windows and (info.st_uid != 0 or info.st_mode & 0o022))):
+        raise Refused("unsafe system hosts file")
+    if not windows and os.getuid() != 0:
+        raise Refused("desktop changes require administrator access. review the script first")
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "r+b", buffering=0) as stream:
+        if windows:
+            import msvcrt
+            # Lock one byte beyond the maximum file length across copies of this utility.
+            stream.seek(1024 * 1024 + 1)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise Refused("hosts file changed")
+        raw = snapshot(stream)
+        if action == "test" and installed(raw):
+            raise Refused("already enabled. use desktop check")
+        print("system-wide. seven performance intake names. no change to shared hosts.", flush=True)
+        if action == "test":
+            try:
+                apply_block(stream, raw, True)
+                verify()
+            finally:
+                current = snapshot(stream)
+                if current == raw + host_block():
+                    apply_block(stream, current, False)
+                if snapshot(stream) != raw or not os.path.samestat(info, path.stat()):
+                    raise Refused("hosts changed. inspect the marked block before proceeding")
+                print("original hosts file verified byte for byte")
+        else:
+            apply_block(stream, raw, action == "on")
+            if not os.path.samestat(info, path.stat()):
+                raise Refused("system hosts file replaced. inspect before proceeding")
+            print("hosts block present. run desktop check." if action == "on"
+                  else "hosts block absent. cached results may persist.")
+
+
+def code(args):
+    # Avoid shell shims, especially .cmd argument parsing on Windows.
+    name = "claude.exe" if sys.platform == "win32" else "claude"
+    if sys.platform == "win32":
+        binary = str(Path.home() / ".local/bin/claude.exe")
+        if not Path(binary).is_file():
+            raise Refused("install the native claude command in your user .local/bin folder")
+    else:
+        binary = shutil.which(name)
+    if not binary or not os.path.isabs(binary):
+        raise Refused("expected the native claude command on your path")
+    env = dict(os.environ, **dict.fromkeys(KEYS, "1"))
+    if sys.platform == "win32":
+        raise SystemExit(subprocess.call([binary, *args], env=env))
+    os.execve(binary, [binary, *args], env)
+
+
 def main(args):
     if not args or args[0] in ("help", "-h", "--help"):
         print(HELP)
         return
-    if os.getuid() == 0:
+    if args[0] == "desktop" and len(args) == 2:
+        return desktop(args[1])
+    if hasattr(os, "getuid") and os.getuid() == 0:
         raise Refused("run as yourself without sudo")
-    if sys.platform != "darwin":
-        raise Refused("macos only")
+    if args[0] == "code":
+        return code(args[1:])
+    if sys.platform != "darwin" and (sys.platform != "linux" or
+                                       args[0] not in ("status", "protect", "restore")):
+        raise Refused(HELP)
     if args[0] == "watch" and len(args) <= 2:
         seconds = int(args[1]) if len(args) == 2 else 30
         if not 2 <= seconds <= 120:
@@ -414,10 +595,10 @@ def main(args):
         quit_checked()
     elif args in (["protect"], ["status"], ["restore"]):
         configure(args[0])
-        if args == ["status"]:
+        if args == ["status"] and sys.platform == "darwin":
             counts(processes())
         elif args == ["protect"]:
-            print("desktop unchanged. lock requests a full quit.")
+            print("desktop unchanged.")
     else:
         raise Refused(HELP)
 
@@ -429,4 +610,4 @@ if __name__ == "__main__":
         sys.exit("stopped. " + str(exc))
     except (OSError, EOFError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
         sys.exit("could not finish (" + type(exc).__name__ +
-                 "). check status. no guarantee of a desktop quit.")
+                 "). check settings and any marked hosts block.")

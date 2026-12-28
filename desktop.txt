@@ -1,0 +1,39 @@
+intake hosts resolving beyond null addresses before 7
+system-wide. seven performance intake names. no change to shared hosts.
+browser-intake-datadoghq.com sink only
+browser-intake-us3-datadoghq.com sink only
+browser-intake-us5-datadoghq.com sink only
+browser-intake-ap1-datadoghq.com sink only
+browser-intake-ap2-datadoghq.com sink only
+browser-intake-datadoghq.eu sink only
+browser-intake-ddog-gov.com sink only
+claude.ai public dns
+api.anthropic.com public dns
+seven intake hosts resolve only to null addresses. shared reports still possible.
+original hosts file verified byte for byte
+system-wide. seven performance intake names. no change to shared hosts.
+hosts block present. run desktop check.
+system-wide. seven performance intake names. no change to shared hosts.
+hosts block present. run desktop check.
+browser-intake-datadoghq.com sink only
+browser-intake-us3-datadoghq.com sink only
+browser-intake-us5-datadoghq.com sink only
+browser-intake-ap1-datadoghq.com sink only
+browser-intake-ap2-datadoghq.com sink only
+browser-intake-datadoghq.eu sink only
+browser-intake-ddog-gov.com sink only
+claude.ai public dns
+api.anthropic.com public dns
+seven intake hosts resolve only to null addresses. shared reports still possible.
+browser-intake-datadoghq.com tcp 443 refused
+browser-intake-us3-datadoghq.com tcp 443 refused
+browser-intake-us5-datadoghq.com tcp 443 refused
+browser-intake-ap1-datadoghq.com tcp 443 refused
+browser-intake-ap2-datadoghq.com tcp 443 refused
+browser-intake-datadoghq.eu tcp 443 refused
+browser-intake-ddog-gov.com tcp 443 refused
+claude.ai verified tls handshake
+api.anthropic.com verified tls handshake
+system-wide. seven performance intake names. no change to shared hosts.
+hosts block absent. cached results may persist.
+original hosts hash and all seven public lookups restored

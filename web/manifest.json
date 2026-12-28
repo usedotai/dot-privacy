@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "dot privacy for claude.ai",
+  "description": "block three reporting routes in claude.ai browser tabs using local static rules.",
+  "version": "0.3.0",
+  "permissions": ["declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["https://claude.ai/*"],
+  "declarative_net_request": {
+    "rule_resources": [{"id": "reports", "enabled": true, "path": "rules.json"}]
+  }
+}
